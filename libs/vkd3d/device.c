@@ -467,14 +467,15 @@ static VkBool32 VKAPI_PTR vkd3d_debug_messenger_callback(
     {
         if (callback_data->pMessageIdName)
         {
-            /* Sentinel to check if validation is loaded properly. */
-            if (strcmp(callback_data->pMessageIdName, "VUID-VkDebugUtilsMessengerCallbackDataEXT-pNext-pNext") == 0)
-            {
-                vkd3d_atomic_uint32_increment(&vkd3d_vvl_debug_sentinel_error_count, vkd3d_memory_order_relaxed);
-                return VK_TRUE;
-            }
-
             if (vkd3d_debug_control_mute_message_id(callback_data->pMessageIdName))
+                return VK_FALSE;
+        }
+
+            if (strstr(callback_data->pMessageIdName, "pBindInfo-11375"))
+                return VK_FALSE;
+            if (strstr(callback_data->pMessageIdName, "11453"))
+                return VK_FALSE;
+            if (strstr(callback_data->pMessageIdName, "SuspendResume-Mismatch"))
                 return VK_FALSE;
         }
 

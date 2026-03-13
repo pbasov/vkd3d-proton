@@ -1547,6 +1547,7 @@ int vkd3d_shader_compile_dxil_export(const struct vkd3d_shader_code *dxil,
     dxil_spv_converter converter = NULL;
     dxil_spv_parsed_blob blob = NULL;
     dxil_spv_compiled_spirv compiled;
+    vkd3d_shader_quirks_t quirks;
     unsigned int i, j; //, max_size;
     vkd3d_shader_hash_t hash;
     int ret = VKD3D_OK;

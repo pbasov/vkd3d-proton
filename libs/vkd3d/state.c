@@ -870,30 +870,51 @@ static HRESULT d3d12_root_signature_init_root_descriptors(struct d3d12_root_sign
         local_root_size += sizeof(VkDeviceAddress);
     }
 
-#if defined(VKD3D_ENABLE_DESCRIPTOR_QA) && 0
-    if (vkd3d_descriptor_debug_active_instruction_qa_checks())
+#ifdef VKD3D_ENABLE_DESCRIPTOR_QA
+    if (!local_root_signature && vkd3d_descriptor_debug_active_instruction_qa_checks())
     {
-        vk_binding = &vk_binding_info[j++];
-        vk_binding->binding = context->vk_binding;
-        vk_binding->descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        vk_binding->descriptorCount = 1;
-        vk_binding->stageFlags = VK_SHADER_STAGE_ALL;
-        vk_binding->pImmutableSamplers = NULL;
+        uint32_t buffer_desc_size = root_signature->device->device_info.descriptor_heap_properties.bufferDescriptorSize;
 
-        root_signature->descriptor_qa_control_binding.set = context->vk_set;
-        root_signature->descriptor_qa_control_binding.binding = context->vk_binding;
-        context->vk_binding += 1;
+        /* QA control buffer: set/binding used by the shader compiler for SPIR-V decorations.
+         * These get mapped to constant heap offsets in the redzone. */
+        root_signature->descriptor_qa_control_binding.set = VKD3D_SHADER_ROOT_DESCRIPTORS_VIRTUAL_DESCRIPTOR_SET;
+        root_signature->descriptor_qa_control_binding.binding = raw_va_root_descriptor_count;
 
-        vk_binding = &vk_binding_info[j++];
-        vk_binding->binding = context->vk_binding;
-        vk_binding->descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        vk_binding->descriptorCount = 1;
-        vk_binding->stageFlags = VK_SHADER_STAGE_ALL;
-        vk_binding->pImmutableSamplers = NULL;
+        if (!vkd3d_array_reserve((void**)&root_signature->mappings, &root_signature->mappings_size,
+                root_signature->mappings_count + 1, sizeof(*root_signature->mappings)))
+            return E_OUTOFMEMORY;
 
-        root_signature->descriptor_qa_payload_binding.set = context->vk_set;
-        root_signature->descriptor_qa_payload_binding.binding = context->vk_binding;
-        context->vk_binding += 1;
+        mapping = &root_signature->mappings[root_signature->mappings_count++];
+        memset(mapping, 0, sizeof(*mapping));
+        mapping->sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_AND_BINDING_MAPPING_EXT;
+        mapping->descriptorSet = VKD3D_SHADER_ROOT_DESCRIPTORS_VIRTUAL_DESCRIPTOR_SET;
+        mapping->firstBinding = raw_va_root_descriptor_count;
+        mapping->bindingCount = 1;
+        mapping->resourceMask = VK_SPIRV_RESOURCE_TYPE_READ_WRITE_STORAGE_BUFFER_BIT_EXT;
+        mapping->source = VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_CONSTANT_OFFSET_EXT;
+        mapping->sourceData.constantOffset.heapOffset = buffer_desc_size * 1;
+
+        raw_va_root_descriptor_count++;
+
+        /* QA payload buffer. */
+        root_signature->descriptor_qa_payload_binding.set = VKD3D_SHADER_ROOT_DESCRIPTORS_VIRTUAL_DESCRIPTOR_SET;
+        root_signature->descriptor_qa_payload_binding.binding = raw_va_root_descriptor_count;
+
+        if (!vkd3d_array_reserve((void**)&root_signature->mappings, &root_signature->mappings_size,
+                root_signature->mappings_count + 1, sizeof(*root_signature->mappings)))
+            return E_OUTOFMEMORY;
+
+        mapping = &root_signature->mappings[root_signature->mappings_count++];
+        memset(mapping, 0, sizeof(*mapping));
+        mapping->sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_AND_BINDING_MAPPING_EXT;
+        mapping->descriptorSet = VKD3D_SHADER_ROOT_DESCRIPTORS_VIRTUAL_DESCRIPTOR_SET;
+        mapping->firstBinding = raw_va_root_descriptor_count;
+        mapping->bindingCount = 1;
+        mapping->resourceMask = VK_SPIRV_RESOURCE_TYPE_READ_WRITE_STORAGE_BUFFER_BIT_EXT;
+        mapping->source = VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_CONSTANT_OFFSET_EXT;
+        mapping->sourceData.constantOffset.heapOffset = buffer_desc_size * 2;
+
+        raw_va_root_descriptor_count++;
     }
 #endif
 
@@ -6091,14 +6112,6 @@ HRESULT vkd3d_bindless_state_init(struct vkd3d_bindless_state *bindless_state,
     bindless_state->descriptor_heap_cbv_srv_uav_size = align(bindless_state->descriptor_heap_cbv_srv_uav_size,
         max(device->device_info.descriptor_heap_properties.imageDescriptorAlignment,
             device->device_info.descriptor_heap_properties.bufferDescriptorAlignment));
-
-#if 0
-    if (device->device_info.vulkan_1_2_properties.driverID == VK_DRIVER_ID_MESA_RADV)
-    {
-        /* Temporary hack to test a few things ... */
-        bindless_state->descriptor_heap_cbv_srv_uav_size = 64;
-    }
-#endif
 
     bindless_state->descriptor_heap_sampler_size =
             device->device_info.descriptor_heap_properties.samplerDescriptorSize;

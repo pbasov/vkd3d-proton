@@ -38,11 +38,13 @@ struct vkd3d_descriptor_qa_global_info
     VkDescriptorBufferInfo payload_descriptor;
     VkBuffer vk_payload_buffer;
     struct vkd3d_device_memory_allocation payload_device_allocation;
+    VkDeviceAddress payload_va;
 
     uint32_t *control_data;
     VkBuffer vk_control_buffer;
     struct vkd3d_device_memory_allocation control_device_allocation;
     VkDescriptorBufferInfo control_descriptor;
+    VkDeviceAddress control_va;
 
     unsigned int num_cookies;
 
@@ -364,6 +366,21 @@ const VkDescriptorBufferInfo *vkd3d_descriptor_debug_get_control_info_descriptor
         return NULL;
 }
 
+bool vkd3d_descriptor_debug_get_qa_buffer_addresses(
+        struct vkd3d_descriptor_qa_global_info *global_info,
+        VkDeviceAddress *out_control_va, VkDeviceSize *out_control_size,
+        VkDeviceAddress *out_payload_va, VkDeviceSize *out_payload_size)
+{
+    if (!global_info)
+        return false;
+
+    *out_control_va = global_info->control_va;
+    *out_control_size = global_info->control_descriptor.range;
+    *out_payload_va = global_info->payload_va;
+    *out_payload_size = global_info->payload_descriptor.range;
+    return true;
+}
+
 static void vkd3d_descriptor_debug_parse_shader_ranges(
         struct vkd3d_descriptor_qa_global_info *global_info,
         enum vkd3d_shader_hash_range_kind kind)
@@ -473,6 +490,14 @@ static HRESULT vkd3d_descriptor_debug_alloc_global_info_instructions(
     global_info->payload_descriptor.offset = 0;
     global_info->payload_descriptor.range = buffer_desc.Width;
 
+    {
+        VkBufferDeviceAddressInfo addr_info;
+        addr_info.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
+        addr_info.pNext = NULL;
+        addr_info.buffer = global_info->vk_payload_buffer;
+        global_info->payload_va = VK_CALL(vkGetBufferDeviceAddress(device->vk_device, &addr_info));
+    }
+
     /* Create the atomic buffer. Keep it device local to keep GPU performance high.
      * We'll eat the insanely slow readback cost on CPU. */
     heap_info.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -530,6 +555,14 @@ static HRESULT vkd3d_descriptor_debug_alloc_global_info_instructions(
     global_info->control_descriptor.buffer = global_info->vk_control_buffer;
     global_info->control_descriptor.offset = 0;
     global_info->control_descriptor.range = buffer_desc.Width;
+
+    {
+        VkBufferDeviceAddressInfo addr_info;
+        addr_info.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
+        addr_info.pNext = NULL;
+        addr_info.buffer = global_info->vk_control_buffer;
+        global_info->control_va = VK_CALL(vkGetBufferDeviceAddress(device->vk_device, &addr_info));
+    }
 
     global_info->num_cookies = num_payloads;
 
@@ -692,6 +725,15 @@ static HRESULT vkd3d_descriptor_debug_alloc_global_info_descriptors(
     global_info->payload_descriptor.buffer = global_info->vk_payload_buffer;
     global_info->payload_descriptor.offset = 0;
     global_info->payload_descriptor.range = buffer_desc.Width;
+
+    {
+        VkBufferDeviceAddressInfo addr_info;
+        addr_info.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
+        addr_info.pNext = NULL;
+        addr_info.buffer = global_info->vk_payload_buffer;
+        global_info->payload_va = VK_CALL(vkGetBufferDeviceAddress(device->vk_device, &addr_info));
+    }
+
     global_info->num_cookies = num_cookies;
 
     pthread_mutex_init(&global_info->ring_lock, NULL);

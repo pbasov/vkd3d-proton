@@ -60,6 +60,10 @@ const VkDescriptorBufferInfo *vkd3d_descriptor_debug_get_payload_info_descriptor
         struct vkd3d_descriptor_qa_global_info *global_info);
 const VkDescriptorBufferInfo *vkd3d_descriptor_debug_get_control_info_descriptor(
         struct vkd3d_descriptor_qa_global_info *global_info);
+bool vkd3d_descriptor_debug_get_qa_buffer_addresses(
+        struct vkd3d_descriptor_qa_global_info *global_info,
+        VkDeviceAddress *out_control_va, VkDeviceSize *out_control_size,
+        VkDeviceAddress *out_payload_va, VkDeviceSize *out_payload_size);
 
 uint32_t vkd3d_descriptor_debug_get_shader_interface_flags(
         struct vkd3d_descriptor_qa_global_info *global_info,
@@ -106,6 +110,7 @@ VkDeviceSize vkd3d_descriptor_debug_heap_info_size(unsigned int num_descriptors)
 #define vkd3d_descriptor_debug_kick_qa_check(global_info) ((void)0)
 #define vkd3d_descriptor_debug_get_payload_info_descriptor(global_info) ((const VkDescriptorBufferInfo *)NULL)
 #define vkd3d_descriptor_debug_get_control_info_descriptor(global_info) ((const VkDescriptorBufferInfo *)NULL)
+#define vkd3d_descriptor_debug_get_qa_buffer_addresses(global_info, c_va, c_sz, p_va, p_sz) (false)
 #define vkd3d_descriptor_debug_init() ((void)0)
 #define vkd3d_descriptor_debug_active_log() ((void)0)
 #define vkd3d_descriptor_debug_active_instruction_qa_checks() (false)

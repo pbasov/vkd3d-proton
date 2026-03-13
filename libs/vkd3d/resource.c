@@ -4712,8 +4712,7 @@ void vkd3d_view_decref(struct vkd3d_view *view, struct d3d12_device *device)
 void d3d12_desc_copy(vkd3d_cpu_descriptor_va_t dst_va, vkd3d_cpu_descriptor_va_t src_va,
         unsigned int count, D3D12_DESCRIPTOR_HEAP_TYPE heap_type, struct d3d12_device *device)
 {
-#if defined(VKD3D_ENABLE_DESCRIPTOR_QA) && 0
-    if (!d3d12_device_use_embedded_mutable_descriptors(device))
+#ifdef VKD3D_ENABLE_DESCRIPTOR_QA
     {
         struct d3d12_desc_split dst, src;
         unsigned int i;
@@ -4740,6 +4739,21 @@ void d3d12_desc_copy(vkd3d_cpu_descriptor_va_t dst_va, vkd3d_cpu_descriptor_va_t
     {
         vkd3d_memcpy_aligned_cached((void *)dst_va, (const void *)src_va,
                 device->bindless_state.descriptor_heap_sampler_size * count);
+    }
+}
+
+void d3d12_desc_copy_single(vkd3d_cpu_descriptor_va_t dst_va,
+        vkd3d_cpu_descriptor_va_t src_va, struct d3d12_device *device)
+{
+    if (src_va & VKD3D_RESOURCE_EMBEDDED_RESOURCE_HEAP_MASK)
+    {
+        d3d12_desc_copy_embedded_resource(dst_va, src_va,
+                device->bindless_state.descriptor_heap_cbv_srv_uav_size);
+    }
+    else
+    {
+        vkd3d_memcpy_aligned_cached((void *)dst_va, (const void *)src_va,
+                device->bindless_state.descriptor_heap_sampler_size);
     }
 }
 
@@ -5324,6 +5338,17 @@ void d3d12_desc_create_cbv_embedded(vkd3d_cpu_descriptor_va_t desc_va,
         padding += device->bindless_state.ubo_size;
         memset(padding, 0, device->device_info.descriptor_heap_properties.bufferDescriptorSize - device->bindless_state.ubo_size);
     }
+
+#ifdef VKD3D_ENABLE_DESCRIPTOR_QA
+    {
+        struct d3d12_desc_split split = d3d12_desc_decode_va(desc_va);
+        struct vkd3d_cookie cookie = {0};
+        vkd3d_descriptor_debug_write_descriptor(split.heap->descriptor_heap_info.host_ptr,
+                split.heap->cookie, split.offset,
+                VKD3D_DESCRIPTOR_QA_TYPE_UNIFORM_BUFFER_BIT, cookie);
+        vkd3d_descriptor_metadata_view_set_qa_cookie(split.view, cookie);
+    }
+#endif
 }
 
 static bool d3d12_resource_desc_supports_raw_ssbo(struct d3d12_device *device,
@@ -5735,6 +5760,25 @@ void d3d12_desc_create_srv_embedded(vkd3d_cpu_descriptor_va_t desc_va,
         vkd3d_create_buffer_srv_embedded(desc_va, device, resource, desc);
     else
         vkd3d_create_texture_srv_embedded(desc_va, device, resource, desc);
+
+#ifdef VKD3D_ENABLE_DESCRIPTOR_QA
+    {
+        struct d3d12_desc_split split = d3d12_desc_decode_va(desc_va);
+        struct vkd3d_cookie cookie = resource ? resource->cookie : (struct vkd3d_cookie){0};
+        vkd3d_descriptor_qa_flags qa_flags;
+
+        if (is_buffer && desc && desc->ViewDimension == D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE)
+            qa_flags = VKD3D_DESCRIPTOR_QA_TYPE_RT_ACCELERATION_STRUCTURE_BIT;
+        else if (is_buffer)
+            qa_flags = VKD3D_DESCRIPTOR_QA_TYPE_UNIFORM_TEXEL_BUFFER_BIT | VKD3D_DESCRIPTOR_QA_TYPE_STORAGE_BUFFER_BIT;
+        else
+            qa_flags = VKD3D_DESCRIPTOR_QA_TYPE_SAMPLED_IMAGE_BIT;
+
+        vkd3d_descriptor_debug_write_descriptor(split.heap->descriptor_heap_info.host_ptr,
+                split.heap->cookie, split.offset, qa_flags, cookie);
+        vkd3d_descriptor_metadata_view_set_qa_cookie(split.view, cookie);
+    }
+#endif
 }
 
 VkDeviceAddress vkd3d_get_buffer_device_address(struct d3d12_device *device, VkBuffer vk_buffer)
@@ -6015,6 +6059,23 @@ void d3d12_desc_create_uav_embedded(vkd3d_cpu_descriptor_va_t desc_va, struct d3
         vkd3d_create_buffer_uav_embedded(desc_va, device, resource, counter_resource, desc);
     else
         vkd3d_create_texture_uav_embedded(desc_va, device, resource, desc);
+
+#ifdef VKD3D_ENABLE_DESCRIPTOR_QA
+    {
+        struct d3d12_desc_split split = d3d12_desc_decode_va(desc_va);
+        struct vkd3d_cookie cookie = resource ? resource->cookie : (struct vkd3d_cookie){0};
+        vkd3d_descriptor_qa_flags qa_flags;
+
+        if (is_buffer)
+            qa_flags = VKD3D_DESCRIPTOR_QA_TYPE_STORAGE_TEXEL_BUFFER_BIT | VKD3D_DESCRIPTOR_QA_TYPE_STORAGE_BUFFER_BIT;
+        else
+            qa_flags = VKD3D_DESCRIPTOR_QA_TYPE_STORAGE_IMAGE_BIT;
+
+        vkd3d_descriptor_debug_write_descriptor(split.heap->descriptor_heap_info.host_ptr,
+                split.heap->cookie, split.offset, qa_flags, cookie);
+        vkd3d_descriptor_metadata_view_set_qa_cookie(split.view, cookie);
+    }
+#endif
 }
 
 static VkBorderColor vk_border_color_from_d3d12(struct d3d12_device *device, const uint32_t *border_color,
@@ -6311,6 +6372,17 @@ void d3d12_desc_create_sampler_embedded(vkd3d_cpu_descriptor_va_t desc_va,
     desc_range.address = (void *)desc_va;
     desc_range.size = device->bindless_state.descriptor_heap_sampler_size;
     VK_CALL(vkWriteSamplerDescriptorsEXT(device->vk_device, 1, &sampler_desc, &desc_range));
+
+#ifdef VKD3D_ENABLE_DESCRIPTOR_QA
+    {
+        struct d3d12_desc_split split = d3d12_desc_decode_va(desc_va);
+        struct vkd3d_cookie cookie = {0};
+        vkd3d_descriptor_debug_write_descriptor(split.heap->descriptor_heap_info.host_ptr,
+                split.heap->cookie, split.offset,
+                VKD3D_DESCRIPTOR_QA_TYPE_SAMPLER_BIT, cookie);
+        vkd3d_descriptor_metadata_view_set_qa_cookie(split.view, cookie);
+    }
+#endif
 }
 
 /* RTVs */
@@ -6861,9 +6933,9 @@ static HRESULT d3d12_descriptor_heap_create_descriptor_buffer(struct d3d12_descr
 static void d3d12_descriptor_heap_write_redzone_descriptors(
         struct d3d12_descriptor_heap *descriptor_heap, struct d3d12_device *device)
 {
-    /* TODO: Can write QA descriptors here as well. */
     const struct vkd3d_vk_device_procs *vk_procs = &device->vk_procs;
     uint8_t *host_memory = descriptor_heap->descriptor_buffer.host_allocation;
+    uint32_t buffer_desc_size = device->device_info.descriptor_heap_properties.bufferDescriptorSize;
     VkResourceDescriptorInfoEXT desc_info;
     VkDeviceAddressRangeEXT ssbo_range;
     VkHostAddressRangeEXT desc_range;
@@ -6877,14 +6949,38 @@ static void d3d12_descriptor_heap_write_redzone_descriptors(
     desc_info.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     desc_info.data.pAddressRange = &ssbo_range;
 
+    /* Slot 0: SSBO pointing at the heap itself (for UAV counters / robustness). */
     ssbo_range.address = descriptor_heap->descriptor_buffer.va + device->bindless_state.heap_redzone_size;
     ssbo_range.size = descriptor_heap->desc.NumDescriptors * device->bindless_state.descriptor_heap_cbv_srv_uav_size;
     desc_range.address = host_memory;
-    desc_range.size = device->device_info.descriptor_heap_properties.bufferDescriptorSize;
+    desc_range.size = buffer_desc_size;
 
     VK_CALL(vkWriteResourceDescriptorsEXT(device->vk_device, 1, &desc_info, &desc_range));
 
-    /* TODO: Can write QA descriptors here as well. */
+#ifdef VKD3D_ENABLE_DESCRIPTOR_QA
+    {
+        VkDeviceAddress control_va, payload_va;
+        VkDeviceSize control_size, payload_size;
+
+        if (vkd3d_descriptor_debug_get_qa_buffer_addresses(device->descriptor_qa_global_info,
+                &control_va, &control_size, &payload_va, &payload_size))
+        {
+            /* Slot 1: QA control buffer. */
+            ssbo_range.address = control_va;
+            ssbo_range.size = control_size;
+            desc_range.address = host_memory + buffer_desc_size;
+            desc_range.size = buffer_desc_size;
+            VK_CALL(vkWriteResourceDescriptorsEXT(device->vk_device, 1, &desc_info, &desc_range));
+
+            /* Slot 2: QA payload buffer. */
+            ssbo_range.address = payload_va;
+            ssbo_range.size = payload_size;
+            desc_range.address = host_memory + 2 * buffer_desc_size;
+            desc_range.size = buffer_desc_size;
+            VK_CALL(vkWriteResourceDescriptorsEXT(device->vk_device, 1, &desc_info, &desc_range));
+        }
+    }
+#endif
 }
 
 static HRESULT d3d12_descriptor_heap_init(struct d3d12_descriptor_heap *descriptor_heap,
@@ -6907,6 +7003,20 @@ static HRESULT d3d12_descriptor_heap_init(struct d3d12_descriptor_heap *descript
 
     if (desc->Type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV && (desc->Flags & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE))
         d3d12_descriptor_heap_write_redzone_descriptors(descriptor_heap, device);
+
+#ifdef VKD3D_ENABLE_DESCRIPTOR_QA
+    if (desc->Type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV ||
+            desc->Type == D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER)
+    {
+        VkDeviceSize qa_size = vkd3d_descriptor_debug_heap_info_size(desc->NumDescriptors);
+        descriptor_heap->descriptor_heap_info.host_ptr = vkd3d_calloc(1, (size_t)qa_size);
+        if (!descriptor_heap->descriptor_heap_info.host_ptr)
+        {
+            hr = E_OUTOFMEMORY;
+            goto fail;
+        }
+    }
+#endif
 
     if (FAILED(hr = vkd3d_private_store_init(&descriptor_heap->private_store)))
         goto fail;
@@ -7131,6 +7241,9 @@ void d3d12_descriptor_heap_cleanup(struct d3d12_descriptor_heap *descriptor_heap
     }
 
     vkd3d_descriptor_debug_unregister_heap(descriptor_heap->cookie);
+#ifdef VKD3D_ENABLE_DESCRIPTOR_QA
+    vkd3d_free(descriptor_heap->descriptor_heap_info.host_ptr);
+#endif
 }
 
 bool d3d12_descriptor_heap_require_padding_descriptors(struct d3d12_device *device)

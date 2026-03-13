@@ -7505,26 +7505,8 @@ static void d3d12_command_list_update_root_descriptors(struct d3d12_command_list
         VK_CALL(vkCmdPushDataEXT(list->cmd.vk_command_buffer, &info));
     }
 
-#if defined(VKD3D_ENABLE_DESCRIPTOR_QA) && 0
-    if (vkd3d_descriptor_debug_active_instruction_qa_checks())
-    {
-        VkWriteDescriptorSet *write = &descriptor_writes[descriptor_write_count];
-        memset(write, 0, 2 * sizeof(*write));
-        write[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        write[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        write[0].descriptorCount = 1;
-        write[0].dstBinding = root_signature->descriptor_qa_control_binding.binding;
-        write[0].pBufferInfo = vkd3d_descriptor_debug_get_control_info_descriptor(list->device->descriptor_qa_global_info);
-
-        write[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        write[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        write[1].descriptorCount = 1;
-        write[1].dstBinding = root_signature->descriptor_qa_payload_binding.binding;
-        write[1].pBufferInfo = vkd3d_descriptor_debug_get_payload_info_descriptor(list->device->descriptor_qa_global_info);
-
-        descriptor_write_count += 2;
-    }
-#endif
+    /* QA buffers are statically written in the heap redzone at creation time.
+     * No per-draw update needed — the constant-offset mapping handles it. */
 }
 
 static void d3d12_command_list_update_descriptors(struct d3d12_command_list *list)

@@ -1527,16 +1527,6 @@ struct vkd3d_host_visible_buffer_range
     void *host_ptr;
 };
 
-#if 0
-union vkd3d_descriptor_info
-{
-    VkBufferView buffer_view;
-    VkDescriptorBufferInfo buffer;
-    VkDescriptorImageInfo image;
-    VkDeviceAddress va;
-};
-#endif
-
 /* ID3D12DescriptorHeap */
 struct d3d12_null_descriptor_template
 {
@@ -1992,20 +1982,6 @@ static inline bool d3d12_root_signature_is_layout_compatible(
     (void)a;
     (void)b;
     return true;
-
-#if 0
-    if (a && a->layout_compatibility_hash == 0)
-        a = NULL;
-    if (b && b->layout_compatibility_hash == 0)
-        b = NULL;
-
-    if (!a && !b)
-        return true;
-    else if ((!!a) != (!!b))
-        return false;
-    else
-        return a->layout_compatibility_hash == b->layout_compatibility_hash;
-#endif
 }
 
 enum vkd3d_dynamic_state_flag
@@ -2656,14 +2632,6 @@ bool d3d12_command_allocator_allocate_scratch_memory(struct d3d12_command_alloca
         enum vkd3d_scratch_pool_kind kind,
         VkDeviceSize size, VkDeviceSize alignment, uint32_t memory_types,
         struct vkd3d_scratch_allocation *allocation);
-
-#if 0
-struct vkd3d_root_descriptor_info
-{
-    VkDescriptorType vk_descriptor_type;
-    union vkd3d_descriptor_info info;
-};
-#endif
 
 struct vkd3d_pipeline_bindings
 {
@@ -4136,16 +4104,6 @@ static inline void vkd3d_breadcrumb_buffer_copy(
 #endif /* VKD3D_ENABLE_BREADCRUMBS */
 
 /* Bindless */
-#if 0
-enum vkd3d_bindless_flags
-{
-    VKD3D_BINDLESS_MUTABLE_TYPE                     = (1u << 6),
-    VKD3D_BINDLESS_MUTABLE_EMBEDDED                 = (1u << 9),
-    VKD3D_BINDLESS_MUTABLE_EMBEDDED_PACKED_METADATA = (1u << 10),
-    VKD3D_BINDLESS_MUTABLE_TYPE_SPLIT_RAW_TYPED     = (1u << 12),
-};
-#endif
-
 #define VKD3D_BINDLESS_SET_MAX_EXTRA_BINDINGS 8
 
 enum vkd3d_bindless_set_flag
@@ -5523,19 +5481,6 @@ static inline bool is_cpu_accessible_system_memory_heap(const D3D12_HEAP_PROPERT
     return true;
 }
 
-#if 0
-static inline uint32_t vkd3d_bindless_state_find_set_info_index_fast(struct d3d12_device *device,
-        enum vkd3d_bindless_state_info_indices split_type, uint32_t fallback_lookup_types)
-{
-    if (device->bindless_state.flags & VKD3D_BINDLESS_MUTABLE_TYPE_SPLIT_RAW_TYPED)
-        return split_type;
-    else if (device->bindless_state.flags & VKD3D_BINDLESS_MUTABLE_TYPE)
-        return VKD3D_BINDLESS_STATE_INFO_INDEX_MUTABLE_SINGLE;
-    else
-        return vkd3d_bindless_state_find_set_info_index(&device->bindless_state, fallback_lookup_types);
-}
-#endif
-
 static inline const struct vkd3d_memory_info_domain *d3d12_device_get_memory_info_domain(
         struct d3d12_device *device,
         const D3D12_HEAP_PROPERTIES *heap_properties, bool fallback)
@@ -5593,24 +5538,6 @@ static inline unsigned int d3d12_device_get_descriptor_handle_increment_size(
 
 uint32_t vkd3d_bindless_get_mutable_descriptor_type_size(struct d3d12_device *device);
 bool vkd3d_bindless_supports_embedded_mutable_type(struct d3d12_device *device, uint32_t flags);
-
-#if 0
-static inline uint32_t vkd3d_bindless_embedded_mutable_raw_buffer_offset(struct d3d12_device *device)
-{
-    const VkPhysicalDeviceDescriptorBufferPropertiesEXT *props = &device->device_info.descriptor_buffer_properties;
-    uint32_t texel_buffer_size, raw_buffer_descriptor_offset;
-
-    texel_buffer_size = max(props->robustUniformTexelBufferDescriptorSize, props->robustStorageTexelBufferDescriptorSize);
-    if (props->sampledImageDescriptorSize > props->storageImageDescriptorSize)
-    {
-        /* Somewhat RADV specific. If sampled image size is larger than storage image, we can sneak in
-         * descriptors in the upper half. Try to take advantage of this. */
-        texel_buffer_size = max(texel_buffer_size, props->storageImageDescriptorSize);
-    }
-    raw_buffer_descriptor_offset = align(texel_buffer_size, props->descriptorBufferOffsetAlignment);
-    return raw_buffer_descriptor_offset;
-}
-#endif
 
 bool d3d12_device_supports_variable_shading_rate_tier_1(struct d3d12_device *device);
 bool d3d12_device_supports_variable_shading_rate_tier_2(struct d3d12_device *device);
@@ -5736,17 +5663,6 @@ struct d3d12_rt_state_object_variant
     /* For offseting pStages and pGroups for COLLECTIONS. */
     uint32_t stages_count;
     uint32_t groups_count;
-
-#if 0
-    struct
-    {
-        VkDescriptorSetLayout set_layout;
-        VkPipelineLayout pipeline_layout;
-        uint32_t set_index;
-        uint64_t compatibility_hash;
-        bool owned_handles;
-    } local_static_sampler;
-#endif
 };
 
 struct d3d12_rt_state_object_pipeline_data;

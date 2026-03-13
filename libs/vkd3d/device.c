@@ -467,9 +467,15 @@ static VkBool32 VKAPI_PTR vkd3d_debug_messenger_callback(
     {
         if (callback_data->pMessageIdName)
         {
+            /* Sentinel to check if validation is loaded properly. */
+            if (strcmp(callback_data->pMessageIdName, "VUID-VkDebugUtilsMessengerCallbackDataEXT-pNext-pNext") == 0)
+            {
+                vkd3d_atomic_uint32_increment(&vkd3d_vvl_debug_sentinel_error_count, vkd3d_memory_order_relaxed);
+                return VK_TRUE;
+            }
+
             if (vkd3d_debug_control_mute_message_id(callback_data->pMessageIdName))
                 return VK_FALSE;
-        }
 
             if (strstr(callback_data->pMessageIdName, "11453"))
                 return VK_FALSE;
@@ -1781,18 +1787,6 @@ static void vkd3d_physical_device_info_apply_workarounds(struct vkd3d_physical_d
 
     if (!(vkd3d_config_flags & VKD3D_CONFIG_FLAG_SKIP_DRIVER_WORKAROUNDS))
     {
-#if 0
-        if (info->vulkan_1_2_properties.driverID == VK_DRIVER_ID_NVIDIA_PROPRIETARY &&
-                device->vk_info.EXT_device_generated_commands &&
-                (vkd3d_config_flags & VKD3D_CONFIG_FLAG_DISABLE_DGCC))
-        {
-            device->vk_info.NV_device_generated_commands_compute = false;
-            device->vk_info.EXT_device_generated_commands = false;
-            device->device_info.device_generated_commands_features_ext.deviceGeneratedCommands = VK_FALSE;
-            WARN("Disabling DGCC due to config flag.\n");
-        }
-#endif
-
         /* Two known bugs in the wild:
          * - presentID = 0 handling when toggling present mode is broken.
          * - swapchain fence is not enough to avoid DEVICE_LOST when resizing swapchain.
@@ -6112,6 +6106,74 @@ static void STDMETHODCALLTYPE d3d12_device_CopyDescriptorsSimple_embedded_generi
     }
 }
 
+/* Specialized CopyDescriptorsSimple for 32-byte resource, 32-byte sampler (NVIDIA Turing+ base config). */
+static void STDMETHODCALLTYPE d3d12_device_CopyDescriptorsSimple_embedded_heap_32_32(d3d12_device_iface *iface,
+        UINT descriptor_count, const D3D12_CPU_DESCRIPTOR_HANDLE dst_descriptor_range_offset,
+        const D3D12_CPU_DESCRIPTOR_HANDLE src_descriptor_range_offset,
+        D3D12_DESCRIPTOR_HEAP_TYPE descriptor_heap_type)
+{
+    TRACE("iface %p, descriptor_count %u, dst_descriptor_range_offset %#lx, "
+          "src_descriptor_range_offset %#lx, descriptor_heap_type %#x.\n",
+            iface, descriptor_count, dst_descriptor_range_offset.ptr, src_descriptor_range_offset.ptr,
+            descriptor_heap_type);
+
+    if (VKD3D_EXPECT_TRUE(descriptor_heap_type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV))
+    {
+        d3d12_desc_copy_embedded_resource(
+                dst_descriptor_range_offset.ptr,
+                src_descriptor_range_offset.ptr,
+                32u * descriptor_count);
+    }
+    else if (descriptor_heap_type == D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER)
+    {
+        vkd3d_memcpy_aligned_cached(
+                (void *)dst_descriptor_range_offset.ptr,
+                (const void *)src_descriptor_range_offset.ptr,
+                32u * descriptor_count);
+    }
+    else
+    {
+        d3d12_device_copy_descriptors(unsafe_impl_from_ID3D12Device(iface),
+                1, &dst_descriptor_range_offset, &descriptor_count,
+                1, &src_descriptor_range_offset, &descriptor_count,
+                descriptor_heap_type);
+    }
+}
+
+/* Specialized CopyDescriptorsSimple for 64-byte resource, 32-byte sampler (packed metadata config). */
+static void STDMETHODCALLTYPE d3d12_device_CopyDescriptorsSimple_embedded_heap_64_32(d3d12_device_iface *iface,
+        UINT descriptor_count, const D3D12_CPU_DESCRIPTOR_HANDLE dst_descriptor_range_offset,
+        const D3D12_CPU_DESCRIPTOR_HANDLE src_descriptor_range_offset,
+        D3D12_DESCRIPTOR_HEAP_TYPE descriptor_heap_type)
+{
+    TRACE("iface %p, descriptor_count %u, dst_descriptor_range_offset %#lx, "
+          "src_descriptor_range_offset %#lx, descriptor_heap_type %#x.\n",
+            iface, descriptor_count, dst_descriptor_range_offset.ptr, src_descriptor_range_offset.ptr,
+            descriptor_heap_type);
+
+    if (VKD3D_EXPECT_TRUE(descriptor_heap_type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV))
+    {
+        d3d12_desc_copy_embedded_resource(
+                dst_descriptor_range_offset.ptr,
+                src_descriptor_range_offset.ptr,
+                64u * descriptor_count);
+    }
+    else if (descriptor_heap_type == D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER)
+    {
+        vkd3d_memcpy_aligned_cached(
+                (void *)dst_descriptor_range_offset.ptr,
+                (const void *)src_descriptor_range_offset.ptr,
+                32u * descriptor_count);
+    }
+    else
+    {
+        d3d12_device_copy_descriptors(unsafe_impl_from_ID3D12Device(iface),
+                1, &dst_descriptor_range_offset, &descriptor_count,
+                1, &src_descriptor_range_offset, &descriptor_count,
+                descriptor_heap_type);
+    }
+}
+
 static D3D12_RESOURCE_ALLOCATION_INFO* STDMETHODCALLTYPE d3d12_device_GetResourceAllocationInfo1(d3d12_device_iface *iface,
         D3D12_RESOURCE_ALLOCATION_INFO *info, UINT visible_mask, UINT count, const D3D12_RESOURCE_DESC *resource_descs,
         D3D12_RESOURCE_ALLOCATION_INFO1 *resource_infos);
@@ -8188,6 +8250,8 @@ CONST_VTBL struct ID3D12Device12Vtbl d3d12_device_vtbl_##name = \
 }
 
 VKD3D_DECLARE_D3D12_DEVICE_VARIANT(embedded_generic, embedded, embedded_generic);
+VKD3D_DECLARE_D3D12_DEVICE_VARIANT(embedded_heap_32_32, embedded, embedded_heap_32_32);
+VKD3D_DECLARE_D3D12_DEVICE_VARIANT(embedded_heap_64_32, embedded, embedded_heap_64_32);
 
 static struct d3d12_device *impl_from_ID3D12DeviceConfiguration1(ID3D12DeviceConfiguration1 *iface)
 {
@@ -9520,27 +9584,10 @@ static void vkd3d_compute_shader_interface_key(struct d3d12_device *device)
     key = hash_fnv1_iterate_u32(key, device->device_info.vulkan_1_3_properties.minSubgroupSize);
     key = hash_fnv1_iterate_u32(key, device->device_info.vulkan_1_3_properties.maxSubgroupSize);
 
-#if 0
-    key = hash_fnv1_iterate_u32(key, device->bindless_state.flags);
-    key = hash_fnv1_iterate_u32(key, device->bindless_state.cbv_srv_uav_count);
-    key = hash_fnv1_iterate_u32(key, device->bindless_state.set_count);
-    for (i = 0; i < device->bindless_state.set_count; i++)
-    {
-        key = hash_fnv1_iterate_u32(key, device->bindless_state.set_info[i].flags);
-        key = hash_fnv1_iterate_u32(key, device->bindless_state.set_info[i].binding_index);
-        key = hash_fnv1_iterate_u32(key, device->bindless_state.set_info[i].set_index);
-        key = hash_fnv1_iterate_u32(key, device->bindless_state.set_info[i].heap_type);
-        key = hash_fnv1_iterate_u32(key, device->bindless_state.set_info[i].vk_descriptor_type);
-    }
-#endif
-
-    //if (d3d12_device_use_embedded_mutable_descriptors(device))
-    {
-        /* Will affect shaders which use raw VA descriptors like RTAS, UAV counters and local root signatures. */
-        key = hash_fnv1_iterate_u32(key, device->bindless_state.descriptor_heap_cbv_srv_uav_size);
-        /* Will affect shaders which use local root signatures. */
-        key = hash_fnv1_iterate_u32(key, device->bindless_state.descriptor_heap_sampler_size);
-    }
+    /* Will affect shaders which use raw VA descriptors like RTAS, UAV counters and local root signatures. */
+    key = hash_fnv1_iterate_u32(key, device->bindless_state.descriptor_heap_cbv_srv_uav_size);
+    /* Will affect shaders which use local root signatures. */
+    key = hash_fnv1_iterate_u32(key, device->bindless_state.descriptor_heap_sampler_size);
 
     key = hash_fnv1_iterate_u32(key, quirk_info->global_quirks);
     key = hash_fnv1_iterate_u32(key, quirk_info->default_quirks);
@@ -9601,49 +9648,16 @@ static void d3d12_device_replace_vtable(struct d3d12_device *device)
     /* Don't bother modifying CopyDescriptors path, its main overhead is chasing other pointers anyway,
      * and that code path handles embedded mutable descriptors. */
 
-#if 0
-    if (d3d12_device_use_embedded_mutable_descriptors(device))
+    if (device->bindless_state.descriptor_heap_cbv_srv_uav_size == 32 &&
+            device->bindless_state.descriptor_heap_sampler_size == 32)
     {
-        if ((device->bindless_state.flags & VKD3D_BINDLESS_MUTABLE_EMBEDDED_PACKED_METADATA) &&
-                device->bindless_state.descriptor_buffer_cbv_srv_uav_size == 64 &&
-                device->bindless_state.descriptor_buffer_sampler_size == 16)
-        {
-            device->ID3D12Device_iface.lpVtbl = &d3d12_device_vtbl_embedded_64_16_packed;
-        }
-        else if (!(device->bindless_state.flags & VKD3D_BINDLESS_MUTABLE_EMBEDDED_PACKED_METADATA) &&
-                device->bindless_state.descriptor_buffer_cbv_srv_uav_size == 32 &&
-                device->bindless_state.descriptor_buffer_sampler_size == 16)
-        {
-            device->ID3D12Device_iface.lpVtbl = &d3d12_device_vtbl_embedded_32_16_planar;
-        }
-        else
-        {
-            device->ID3D12Device_iface.lpVtbl = &d3d12_device_vtbl_embedded_generic;
-        }
+        device->ID3D12Device_iface.lpVtbl = &d3d12_device_vtbl_embedded_heap_32_32;
     }
-    else if (d3d12_device_uses_descriptor_buffers(device))
+    else if (device->bindless_state.descriptor_heap_cbv_srv_uav_size == 64 &&
+            device->bindless_state.descriptor_heap_sampler_size == 32)
     {
-        /* Matches NVIDIA on Turing+.
-         * Only attempt to optimize the copy itself by avoid various indirections. */
-        if (device->device_info.mutable_descriptor_features.mutableDescriptorType &&
-                !(device->bindless_state.flags & VKD3D_BINDLESS_MUTABLE_TYPE_RAW_SSBO) &&
-                device->bindless_state.descriptor_buffer_cbv_srv_uav_size == 16 &&
-                device->device_info.descriptor_buffer_properties.robustStorageBufferDescriptorSize == 16 &&
-                device->bindless_state.descriptor_buffer_sampler_size == 4)
-        {
-            device->ID3D12Device_iface.lpVtbl = &d3d12_device_vtbl_descriptor_buffer_16_16_4;
-        }
-        else if (device->device_info.mutable_descriptor_features.mutableDescriptorType &&
-                !(device->bindless_state.flags & VKD3D_BINDLESS_MUTABLE_TYPE_RAW_SSBO) &&
-                device->bindless_state.descriptor_buffer_cbv_srv_uav_size == 64 &&
-                device->device_info.descriptor_buffer_properties.robustStorageBufferDescriptorSize == 64 &&
-                device->bindless_state.descriptor_buffer_sampler_size == 32)
-        {
-            /* Matches Intel Arc on ANV. */
-            device->ID3D12Device_iface.lpVtbl = &d3d12_device_vtbl_descriptor_buffer_64_64_32;
-        }
+        device->ID3D12Device_iface.lpVtbl = &d3d12_device_vtbl_embedded_heap_64_32;
     }
-#endif
 }
 
 extern CONST_VTBL struct ID3D12DeviceExt2Vtbl d3d12_device_vkd3d_ext_vtbl;
